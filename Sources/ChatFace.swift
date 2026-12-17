@@ -17,7 +17,7 @@ func orbyHeartPath(center c: CGPoint, size s: CGFloat) -> Path {
 
 /// Orby's face. It shows the emotion of the latest answer, blinks, looks at your finger and "talks".
 final class OrbyFaceSim: ToySim {
-    let model = OrbyModel.shared
+    nonisolated(unsafe) let model = OrbyModel.shared
     var shown: OrbyEmotion = .neutral
     var changedAt = 0.0
     var eye: CGPoint = .zero

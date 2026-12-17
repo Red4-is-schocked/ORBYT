@@ -1237,3 +1237,224 @@ struct NowPlayingSheet: View {
         return String(format: "%d:%02d", minutes, seconds)
     }
 }
+
+// MARK: - Music Toy View
+
+struct MusicToyView: View {
+    @ObservedObject var player = MusicPlayer.shared
+    let accent: Color
+    @Binding var showSearch: Bool
+    @Binding var showNowPlaying: Bool
+
+    var body: some View {
+        VStack(spacing: 20) {
+            if let track = player.currentTrack {
+                // Now playing card
+                VStack(spacing: 12) {
+                    AsyncImage(url: URL(string: track.artworkURL ?? "")) { phase in
+                        switch phase {
+                        case .empty:
+                            RoundedRectangle(cornerRadius: 12)
+                                .fill(accent.opacity(0.3))
+                                .frame(width: 120, height: 120)
+                                .overlay(Image(systemName: "music.note").font(.system(size: 40)).foregroundColor(accent))
+                        case .success(let image):
+                            image.resizable().aspectRatio(contentMode: .fill)
+                                .frame(width: 120, height: 120)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                        case .failure:
+                            RoundedRectangle(cornerRadius: 12)
+                                .fill(Color.gray.opacity(0.3))
+                                .frame(width: 120, height: 120)
+                        @unknown default:
+                            EmptyView()
+                        }
+                    }
+
+                    VStack(spacing: 4) {
+                        Text(track.title)
+                            .font(.system(.headline, design: .rounded).weight(.semibold))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                        Text(track.artist)
+                            .font(.system(.subheadline, design: .rounded))
+                            .foregroundColor(accent)
+                            .lineLimit(1)
+                    }
+
+                    // Progress bar
+                    Slider(value: Binding(
+                        get: { player.progress },
+                        set: { player.seek(to: track.duration * $0) }
+                    ))
+                    .tint(accent)
+                    .padding(.horizontal, 20)
+
+                    HStack {
+                        Text(formatDuration(player.currentTime))
+                            .font(.system(.caption, design: .rounded).weight(.medium))
+                            .foregroundColor(.white.opacity(0.5))
+                        Spacer()
+                        Text(formatDuration(track.duration))
+                            .font(.system(.caption, design: .rounded).weight(.medium))
+                            .foregroundColor(.white.opacity(0.5))
+                    }
+                    .padding(.horizontal, 20)
+
+                    // Controls
+                    HStack(spacing: 28) {
+                        Button(action: { player.toggleShuffle() }) {
+                            Image(systemName: "shuffle")
+                                .font(.system(.title3, design: .rounded).weight(.medium))
+                                .foregroundColor(player.shuffleMode ? accent : .white.opacity(0.5))
+                        }
+                        Button(action: { player.previous() }) {
+                            Image(systemName: "backward.fill")
+                                .font(.system(.title2, design: .rounded).weight(.semibold))
+                                .foregroundColor(.white)
+                        }
+                        Button(action: { player.togglePlayPause() }) {
+                            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                                .font(.system(.title, design: .rounded).weight(.bold))
+                                .foregroundColor(.black)
+                                .frame(width: 56, height: 56)
+                                .background(Circle().fill(accent))
+                                .shadow(color: accent.opacity(0.5), radius: 15, x: 0, y: 8)
+                        }
+                        Button(action: { player.next() }) {
+                            Image(systemName: "forward.fill")
+                                .font(.system(.title2, design: .rounded).weight(.semibold))
+                                .foregroundColor(.white)
+                        }
+                        Button(action: { player.toggleRepeat() }) {
+                            Image(systemName: player.repeatMode.icon)
+                                .font(.system(.title3, design: .rounded).weight(.medium))
+                                .foregroundColor(player.repeatMode != .off ? accent : .white.opacity(0.5))
+                        }
+                    }
+                }
+                .padding(.vertical, 16)
+                .padding(.horizontal, 20)
+                .background(RoundedRectangle(cornerRadius: 20).fill(Color.white.opacity(0.05)))
+
+                Button(action: { showNowPlaying = true }) {
+                    HStack {
+                        Image(systemName: "music.note.list")
+                        Text("Open Full Player")
+                    }
+                    .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(accent))
+                }
+            } else {
+                // Empty state
+                VStack(spacing: 16) {
+                    Image(systemName: "music.note")
+                        .font(.system(size: 60))
+                        .foregroundColor(.white.opacity(0.3))
+                    Text("Nothing Playing")
+                        .font(.system(.title3, design: .rounded).weight(.semibold))
+                        .foregroundColor(.white.opacity(0.5))
+                    Button(action: { showSearch = true }) {
+                        HStack {
+                            Image(systemName: "magnifyingglass")
+                            Text("Search Music")
+                        }
+                        .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(RoundedRectangle(cornerRadius: 14).fill(accent))
+                    }
+                    .padding(.top, 8)
+                }
+                .padding(.vertical, 40)
+            }
+        }
+        .padding(.horizontal, 20)
+    }
+
+    private func formatDuration(_ duration: TimeInterval) -> String {
+        let minutes = Int(duration) / 60
+        let seconds = Int(duration) % 60
+        return String(format: "%d:%02d", minutes, seconds)
+    }
+}
+
+// MARK: - Mini Player Bar
+
+struct MiniPlayerBar: View {
+    @ObservedObject var player = MusicPlayer.shared
+    let accent: Color
+    @Binding var showNowPlaying: Bool
+
+    var body: some View {
+        if let track = player.currentTrack {
+            Button(action: { showNowPlaying = true }) {
+                HStack(spacing: 12) {
+                    AsyncImage(url: URL(string: track.artworkURL ?? "")) { phase in
+                        switch phase {
+                        case .empty:
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(accent.opacity(0.3))
+                                .frame(width: 44, height: 44)
+                                .overlay(Image(systemName: "music.note").font(.system(size: 20)).foregroundColor(accent))
+                        case .success(let image):
+                            image.resizable().aspectRatio(contentMode: .fill)
+                                .frame(width: 44, height: 44)
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                        case .failure:
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(Color.gray.opacity(0.3))
+                                .frame(width: 44, height: 44)
+                        @unknown default:
+                            EmptyView()
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(track.title)
+                            .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                        Text(track.artist)
+                            .font(.system(.caption, design: .rounded))
+                            .foregroundColor(.white.opacity(0.6))
+                            .lineLimit(1)
+                    }
+
+                    Spacer()
+
+                    Button(action: { player.togglePlayPause() }) {
+                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(.title3, design: .rounded).weight(.semibold))
+                            .foregroundColor(.black)
+                            .frame(width: 36, height: 36)
+                            .background(Circle().fill(accent))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button(action: { player.next() }) {
+                        Image(systemName: "forward.fill")
+                            .font(.system(.title3, design: .rounded).weight(.semibold))
+                            .foregroundColor(.white.opacity(0.8))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: 16)
+                        .fill(Color.white.opacity(0.08))
+                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.1), lineWidth: 1))
+                )
+                .shadow(color: .black.opacity(0.3), radius: 20, x: 0, y: 10)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 16)
+        }
+    }
+}
