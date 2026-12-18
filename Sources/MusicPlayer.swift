@@ -11,20 +11,21 @@ struct MusicTrack: Identifiable, Equatable, Codable {
     let title: String
     let artist: String
     let artworkURL: String?
-    let previewURL: String?
+    let streamURL: String?
     let duration: TimeInterval
     let collectionName: String?
 
-    init(id: String, title: String, artist: String, artworkURL: String?, previewURL: String?, duration: TimeInterval, collectionName: String?) {
+    init(id: String, title: String, artist: String, artworkURL: String?, streamURL: String?, duration: TimeInterval, collectionName: String?) {
         self.id = id
         self.title = title
         self.artist = artist
         self.artworkURL = artworkURL
-        self.previewURL = previewURL
+        self.streamURL = streamURL
         self.duration = duration
         self.collectionName = collectionName
     }
 
+    // For iTunes compatibility (preview only)
     static func from(iTunesResult: [String: Any]) -> MusicTrack? {
         guard let trackId = iTunesResult["trackId"] as? Int,
               let trackName = iTunesResult["trackName"] as? String,
@@ -40,37 +41,86 @@ struct MusicTrack: Identifiable, Equatable, Codable {
             title: trackName,
             artist: artistName,
             artworkURL: artworkUrl,
-            previewURL: previewUrl,
+            streamURL: previewUrl,  // iTunes only has preview
             duration: TimeInterval(trackTimeMillis) / 1000,
             collectionName: collectionName
         )
     }
+
+    // For Invidious/YouTube results (full audio)
+    static func from(invidiousResult: [String: Any]) -> MusicTrack? {
+        guard let videoId = invidiousResult["videoId"] as? String,
+              let title = invidiousResult["title"] as? String,
+              let author = invidiousResult["author"] as? String,
+              let lengthSeconds = invidiousResult["lengthSeconds"] as? Int else { return nil }
+
+        let videoThumbnails = invidiousResult["videoThumbnails"] as? [[String: Any]]
+        let artworkUrl = videoThumbnails?.first?["url"] as? String ?? "https://img.youtube.com/vi/\(videoId)/hqdefault.jpg"
+        let streamURL = "https://yewtu.be/api/v1/streams/\(videoId)"
+
+        return MusicTrack(
+            id: videoId,
+            title: title,
+            artist: author,
+            artworkURL: artworkUrl,
+            streamURL: streamURL,
+            duration: TimeInterval(lengthSeconds),
+            collectionName: nil
+        )
+    }
 }
 
-// MARK: - Music Search Service
+// MARK: - Music Search Service (Invidious / YouTube)
 
 @MainActor
 final class MusicSearchService: ObservableObject {
     static let shared = MusicSearchService()
-    private let baseURL = "https://itunes.apple.com/search"
+
+    // Public Invidious instances (open-source YouTube frontends)
+    private let instances = [
+        "https://yewtu.be",
+        "https://inv.nadeko.net",
+        "https://yewtu.heberfast.fr",
+        "https://inv.vern.cc",
+        "https://y.artemislena.eu"
+    ]
+    private var currentInstanceIndex = 0
     private var cancellables = Set<AnyCancellable>()
+
+    private var currentBaseURL: String {
+        instances[currentInstanceIndex]
+    }
 
     func search(query: String) async throws -> [MusicTrack] {
         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
 
         let encodedQuery = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        let urlString = "\(baseURL)?term=\(encodedQuery)&entity=musicTrack&limit=20&media=music"
+        let urlString = "\(currentBaseURL)/api/v1/search?q=\(encodedQuery)&type=music&sort_by=relevance"
 
         guard let url = URL(string: urlString) else { throw URLError(.badURL) }
 
-        let (data, _) = try await URLSession.shared.data(from: url)
+        do {
+            let (data, _) = try await URLSession.shared.data(from: url)
 
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let results = json["results"] as? [[String: Any]] else {
-            return []
+            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let results = json["items"] as? [[String: Any]] else {
+                return []
+            }
+
+            return results.compactMap { MusicTrack.from(invidiousResult: $0) }
+        } catch {
+            // Try next instance on failure
+            await tryNextInstance()
+            if currentInstanceIndex > 0 {
+                return try await search(query: query)
+            }
+            throw error
         }
+    }
 
-        return results.compactMap { MusicTrack.from(iTunesResult: $0) }
+    private func tryNextInstance() async {
+        currentInstanceIndex = (currentInstanceIndex + 1) % instances.count
+        print("Switching to Invidious instance: \(instances[currentInstanceIndex])")
     }
 }
 
@@ -183,8 +233,10 @@ final class MusicPlayer: ObservableObject {
         let track = queue[currentIndex]
         currentTrack = track
 
-        guard let previewURL = track.previewURL, let url = URL(string: previewURL) else {
-            print("No preview URL available")
+        // Use streamURL (full audio from Invidious) or fall back to previewURL (iTunes 30s)
+        let streamUrl = track.streamURL ?? track.previewURL
+        guard let urlString = streamUrl, let url = URL(string: urlString) else {
+            print("No stream URL available for track: \(track.title)")
             return
         }
 

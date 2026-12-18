@@ -35,7 +35,7 @@ enum Toy: Int, CaseIterable, Identifiable {
         case .cradle: return "Pull a ball sideways, let go, and listen"
         case .pool: return "Drag back from the orange ball and let go to shoot"
         case .chat: return "Chat with Orby. Tap the face to say hi"
-        case .music: return "Search & play free 30s previews from iTunes 🎵\nFull songs require SoundCloud/Jamendo API key"
+        case .music: return "Search & play full songs from YouTube (via Invidious) 🎵\nBackground playback enabled"
         }
     }
 
