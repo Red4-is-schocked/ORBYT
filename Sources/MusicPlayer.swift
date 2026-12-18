@@ -1733,4 +1733,3 @@ struct MouthView: View {
         }
     }
 }
-}
