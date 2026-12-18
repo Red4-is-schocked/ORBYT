@@ -93,15 +93,21 @@ struct MusicTrack: Identifiable, Equatable, Codable {
 final class MusicSearchService: ObservableObject {
     static let shared = MusicSearchService()
 
-    // Public Invidious instances (open-source YouTube frontends)
+    // More public Invidious instances (updated 2024)
     private let instances = [
         "https://yewtu.be",
-        "https://inv.nadeko.net",
+        "https://inv.tux.pizza",
         "https://yewtu.heberfast.fr",
         "https://inv.vern.cc",
-        "https://y.artemislena.eu"
+        "https://y.artemislena.eu",
+        "https://invidious.snopyta.org",
+        "https://yewtu.be",
+        "https://invidious.fdn.fr",
+        "https://inv.nadeko.net",
+        "https://invidious.protokolla.fi"
     ]
     private var currentInstanceIndex = 0
+    private var failedInstances = Set<String>()
     private var cancellables = Set<AnyCancellable>()
 
     private var currentBaseURL: String {
@@ -112,10 +118,11 @@ final class MusicSearchService: ObservableObject {
         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
 
         let encodedQuery = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        // Try without type=music filter first (broader results), fallback to with filter
+        // Try multiple search strategies
         let urls = [
             "\(currentBaseURL)/api/v1/search?q=\(encodedQuery)&sort_by=relevance",
-            "\(currentBaseURL)/api/v1/search?q=\(encodedQuery)&type=music&sort_by=relevance"
+            "\(currentBaseURL)/api/v1/search?q=\(encodedQuery)&type=music&sort_by=relevance",
+            "\(currentBaseURL)/api/v1/search?q=\(encodedQuery)&type=video&sort_by=relevance"
         ]
 
         for urlString in urls {
@@ -139,14 +146,19 @@ final class MusicSearchService: ObservableObject {
 
         // Try next instance on failure
         await tryNextInstance()
-        if currentInstanceIndex > 0 {
+        if failedInstances.count < instances.count {
             return try await search(query: query)
         }
         throw URLError(.badServerResponse)
     }
 
     private func tryNextInstance() async {
+        failedInstances.insert(instances[currentInstanceIndex])
         currentInstanceIndex = (currentInstanceIndex + 1) % instances.count
+        // Skip failed instances
+        while failedInstances.contains(instances[currentInstanceIndex]) && failedInstances.count < instances.count {
+            currentInstanceIndex = (currentInstanceIndex + 1) % instances.count
+        }
         print("Switching to Invidious instance: \(instances[currentInstanceIndex])")
     }
 }
@@ -1439,15 +1451,14 @@ struct MusicToyView: View {
                     .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.08)))
                 }
             } else {
-                // Empty state - Cute listening face
-                VStack(spacing: 20) {
-                    ListeningFace(accent: accent)
-                        .frame(width: 140, height: 140)
-
+                // Empty state
+                VStack(spacing: 16) {
+                    Image(systemName: "music.note")
+                        .font(.system(size: 60))
+                        .foregroundColor(.white.opacity(0.3))
                     Text("Nothing Playing")
                         .font(.system(.title3, design: .rounded).weight(.semibold))
                         .foregroundColor(.white.opacity(0.5))
-
                     Button(action: { showSearch = true }) {
                         HStack {
                             Image(systemName: "magnifyingglass")
@@ -1556,180 +1567,6 @@ struct MiniPlayerBar: View {
             .buttonStyle(.plain)
             .padding(.horizontal, 20)
             .padding(.bottom, 16)
-        }
-    }
-}
-
-// MARK: - Cute Listening Face
-
-struct ListeningFace: View {
-    let accent: Color
-    @State private var bounce = false
-    @State private var earWiggle = false
-    @State private var blink = false
-
-    var body: some View {
-        ZStack {
-            // Head
-            Circle()
-                .fill(Color.white.opacity(0.08))
-                .overlay(Circle().stroke(accent.opacity(0.3), lineWidth: 2))
-                .frame(width: 140, height: 140)
-
-            // Ears
-            HStack(spacing: 80) {
-                // Left ear
-                EarShape()
-                    .fill(Color.white.opacity(0.1))
-                    .overlay(EarShape().stroke(accent.opacity(0.4), lineWidth: 1.5))
-                    .frame(width: 30, height: 40)
-                    .rotationEffect(.degrees(earWiggle ? -15 : 5))
-                    .offset(x: -10, y: -55)
-
-                // Right ear
-                EarShape()
-                    .fill(Color.white.opacity(0.1))
-                    .overlay(EarShape().stroke(accent.opacity(0.4), lineWidth: 1.5))
-                    .frame(width: 30, height: 40)
-                    .rotationEffect(.degrees(earWiggle ? 15 : -5))
-                    .offset(x: 10, y: -55)
-            }
-
-            // Face
-            VStack(spacing: 16) {
-                // Eyes
-                HStack(spacing: 28) {
-                    // Left eye
-                    EyeView(isBlinking: blink, accent: accent)
-                        .frame(width: 24, height: blink ? 4 : 24)
-
-                    // Right eye
-                    EyeView(isBlinking: blink, accent: accent)
-                        .frame(width: 24, height: blink ? 4 : 24)
-                }
-
-                // Mouth - moves to music
-                MouthView(accent: accent)
-                    .frame(width: 40, height: 20)
-            }
-            .offset(y: bounce ? -4 : 4)
-        }
-        .onAppear {
-            // Bounce animation (listening to beat)
-            withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) {
-                bounce = true
-            }
-            // Ear wiggle
-            withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
-                earWiggle = true
-            }
-            // Blink every 3-5 seconds
-            Timer.scheduledTimer(withTimeInterval: Double.random(in: 3...5), repeats: true) { _ in
-                withAnimation(.easeInOut(duration: 0.1)) {
-                    blink = true
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                    withAnimation(.easeInOut(duration: 0.1)) {
-                        blink = false
-                    }
-                }
-            }
-        }
-    }
-}
-
-struct EarShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.midX, y: rect.maxY))
-        path.addQuadCurve(
-            to: CGPoint(x: rect.minX, y: rect.minY),
-            control: CGPoint(x: rect.minX, y: rect.midY)
-        )
-        path.addQuadCurve(
-            to: CGPoint(x: rect.midX, y: rect.maxY),
-            control: CGPoint(x: rect.maxX, y: rect.midY)
-        )
-        path.closeSubpath()
-        return path
-    }
-}
-
-struct EyeView: View {
-    let isBlinking: Bool
-    let accent: Color
-
-    var body: some View {
-        ZStack {
-            // Eye white
-            RoundedRectangle(cornerRadius: isBlinking ? 2 : 12)
-                .fill(Color.white)
-                .shadow(color: .black.opacity(0.3), radius: 2, x: 0, y: 1)
-
-            // Pupil (only when not blinking)
-            if !isBlinking {
-                Circle()
-                    .fill(Color.black)
-                    .frame(width: 10, height: 10)
-                    .overlay(
-                        Circle()
-                            .fill(Color.white)
-                            .frame(width: 4, height: 4)
-                            .offset(x: -3, y: -3)
-                    )
-            }
-
-            // Eyelashes (cute)
-            if !isBlinking {
-                VStack {
-                    Spacer()
-                    HStack(spacing: 2) {
-                        ForEach(0..<3) { i in
-                            Rectangle()
-                                .fill(Color.black.opacity(0.6))
-                                .frame(width: 1.5, height: 5)
-                                .rotationEffect(.degrees(i == 1 ? 0 : (i == 0 ? -20 : 20)))
-                        }
-                    }
-                    .offset(y: 2)
-                }
-            }
-        }
-    }
-}
-
-struct MouthView: View {
-    let accent: Color
-    @State private var openness: CGFloat = 0.3
-
-    var body: some View {
-        ZStack {
-            // Mouth shape
-            Path { path in
-                let width: CGFloat = 40
-                let height: CGFloat = 20 * openness
-                path.move(to: CGPoint(x: -width/2, y: 0))
-                path.addQuadCurve(
-                    to: CGPoint(x: width/2, y: 0),
-                    control: CGPoint(x: 0, y: height)
-                )
-            }
-            .stroke(accent, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-            .shadow(color: accent.opacity(0.5), radius: 4, x: 0, y: 2)
-
-            // Tongue peek
-            if openness > 0.5 {
-                Ellipse()
-                    .fill(Color.pink.opacity(0.8))
-                    .frame(width: 12, height: 8)
-                    .offset(y: 6)
-            }
-        }
-        .onAppear {
-            // Animate mouth to "listen" to music
-            withAnimation(.easeInOut(duration: 0.4).repeatForever(autoreverses: true)) {
-                openness = 0.7
-            }
         }
     }
 }
