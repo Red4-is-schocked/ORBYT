@@ -11,18 +11,25 @@ struct MusicTrack: Identifiable, Equatable, Codable {
     let title: String
     let artist: String
     let artworkURL: String?
-    let streamURL: String?
+    let streamURL: String?           // Direct audio URL (resolved)
+    let streamInfoURL: String?       // Invidious API endpoint to resolve stream
     let duration: TimeInterval
     let collectionName: String?
 
-    init(id: String, title: String, artist: String, artworkURL: String?, streamURL: String?, duration: TimeInterval, collectionName: String?) {
+    init(id: String, title: String, artist: String, artworkURL: String?, streamURL: String?, streamInfoURL: String?, duration: TimeInterval, collectionName: String?) {
         self.id = id
         self.title = title
         self.artist = artist
         self.artworkURL = artworkURL
         self.streamURL = streamURL
+        self.streamInfoURL = streamInfoURL
         self.duration = duration
         self.collectionName = collectionName
+    }
+
+    // Convenience init for backward compatibility
+    init(id: String, title: String, artist: String, artworkURL: String?, streamURL: String?, duration: TimeInterval, collectionName: String?) {
+        self.init(id: id, title: title, artist: artist, artworkURL: artworkURL, streamURL: streamURL, streamInfoURL: nil, duration: duration, collectionName: collectionName)
     }
 
     // For iTunes compatibility (preview only)
@@ -42,6 +49,7 @@ struct MusicTrack: Identifiable, Equatable, Codable {
             artist: artistName,
             artworkURL: artworkUrl,
             streamURL: previewUrl,  // iTunes only has preview
+            streamInfoURL: nil,
             duration: TimeInterval(trackTimeMillis) / 1000,
             collectionName: collectionName
         )
@@ -71,19 +79,74 @@ struct MusicTrack: Identifiable, Equatable, Codable {
         let artworkUrl = videoThumbnails?.first?["url"] as? String
             ?? "https://img.youtube.com/vi/\(videoId)/hqdefault.jpg"
 
-        // Stream URL - use the instance's base URL for consistency
+        // Stream info URL - Invidious API endpoint that returns stream metadata
         let cleanBaseURL = baseURL.replacingOccurrences(of: "/api/v1", with: "")
-        let streamURL = "\(cleanBaseURL)/api/v1/streams/\(videoId)"
+        let streamInfoURL = "\(cleanBaseURL)/api/v1/streams/\(videoId)"
 
         return MusicTrack(
             id: videoId,
             title: title,
             artist: author,
             artworkURL: artworkUrl,
-            streamURL: streamURL,
+            streamURL: nil,  // Will be resolved on demand
+            streamInfoURL: streamInfoURL,
             duration: TimeInterval(lengthSeconds),
             collectionName: nil
         )
+    }
+
+    // Resolve the actual audio stream URL from Invidious API
+    func resolveStreamURL() async -> String? {
+        // If we already have a direct stream URL, use it
+        if let streamURL = streamURL {
+            return streamURL
+        }
+
+        // If we have a stream info URL, fetch and parse it
+        guard let streamInfoURL = streamInfoURL,
+              let url = URL(string: streamInfoURL) else { return nil }
+
+        do {
+            let (data, _) = try await URLSession.shared.data(from: url)
+            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let adaptiveFormats = json["adaptiveFormats"] as? [[String: Any]] else {
+                print("Failed to parse stream info for \(title)")
+                return nil
+            }
+
+            // Find the best audio-only format (prefer audio/mp4, then audio/webm)
+            var bestAudioFormat: [String: Any]?
+            var bestBitrate = 0
+
+            for format in adaptiveFormats {
+                guard let mimeType = format["mimeType"] as? String,
+                      mimeType.hasPrefix("audio/"),
+                      let bitrate = format["bitrate"] as? Int,
+                      let url = format["url"] as? String else { continue }
+
+                if bitrate > bestBitrate {
+                    bestBitrate = bitrate
+                    bestAudioFormat = format
+                }
+            }
+
+            // Fallback: try formatStreams if adaptiveFormats doesn't have audio
+            if bestAudioFormat == nil,
+               let formatStreams = json["formatStreams"] as? [[String: Any]] {
+                for format in formatStreams {
+                    guard let mimeType = format["mimeType"] as? String,
+                          mimeType.hasPrefix("audio/"),
+                          let url = format["url"] as? String else { continue }
+                    bestAudioFormat = format
+                    break
+                }
+            }
+
+            return bestAudioFormat?["url"] as? String
+        } catch {
+            print("Failed to resolve stream URL for \(title): \(error)")
+            return nil
+        }
     }
 }
 
@@ -272,46 +335,58 @@ final class MusicPlayer: ObservableObject {
         let track = queue[currentIndex]
         currentTrack = track
 
-        // Use streamURL (full audio from Invidious) - no more previewURL
-        guard let urlString = track.streamURL, let url = URL(string: urlString) else {
-            print("No stream URL available for track: \(track.title)")
-            return
-        }
+        // Resolve stream URL asynchronously, then play
+        Task { @MainActor in
+            // First check if we already have a direct stream URL
+            var resolvedURL = track.streamURL
 
-        // Clean up previous player
-        cleanup()
-
-        let playerItem = AVPlayerItem(url: url)
-        player = AVPlayer(playerItem: playerItem)
-        player?.volume = volume
-
-        // Add observer for playback progress
-        addPeriodicTimeObserver()
-
-        // Observe player item status
-        playerItem.publisher(for: \AVPlayerItem.status)
-            .sink { [weak self] status in
-                if status == .readyToPlay {
-                    self?.player?.play()
-                    self?.isPlaying = true
-                    self?.updateNowPlayingInfo()
-                } else if status == .failed {
-                    self?.isPlaying = false
-                    print("Player item failed: \(playerItem.error?.localizedDescription ?? "unknown")")
-                }
+            // If not, try to resolve from Invidious API
+            if resolvedURL == nil {
+                resolvedURL = await track.resolveStreamURL()
             }
-            .store(in: &cancellables)
 
-        // Observe end of playback
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(playerDidFinishPlaying),
-            name: .AVPlayerItemDidPlayToEndTime,
-            object: playerItem
-        )
+            guard let urlString = resolvedURL, let url = URL(string: urlString) else {
+                print("No stream URL available for track: \(track.title)")
+                // Try next track in queue
+                self.handleTrackFinished()
+                return
+            }
 
-        // Update now playing info
-        updateNowPlayingInfo()
+            // Clean up previous player
+            self.cleanup()
+
+            let playerItem = AVPlayerItem(url: url)
+            self.player = AVPlayer(playerItem: playerItem)
+            self.player?.volume = self.volume
+
+            // Add observer for playback progress
+            self.addPeriodicTimeObserver()
+
+            // Observe player item status
+            playerItem.publisher(for: \AVPlayerItem.status)
+                .sink { [weak self] status in
+                    if status == .readyToPlay {
+                        self?.player?.play()
+                        self?.isPlaying = true
+                        self?.updateNowPlayingInfo()
+                    } else if status == .failed {
+                        self?.isPlaying = false
+                        print("Player item failed: \(playerItem.error?.localizedDescription ?? "unknown")")
+                    }
+                }
+                .store(in: &self.cancellables)
+
+            // Observe end of playback
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(self.playerDidFinishPlaying),
+                name: .AVPlayerItemDidPlayToEndTime,
+                object: playerItem
+            )
+
+            // Update now playing info
+            self.updateNowPlayingInfo()
+        }
     }
 
     private func addPeriodicTimeObserver() {
