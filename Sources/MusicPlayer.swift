@@ -233,9 +233,8 @@ final class MusicPlayer: ObservableObject {
         let track = queue[currentIndex]
         currentTrack = track
 
-        // Use streamURL (full audio from Invidious) or fall back to previewURL (iTunes 30s)
-        let streamUrl = track.streamURL ?? track.previewURL
-        guard let urlString = streamUrl, let url = URL(string: urlString) else {
+        // Use streamURL (full audio from Invidious) - no more previewURL
+        guard let urlString = track.streamURL, let url = URL(string: urlString) else {
             print("No stream URL available for track: \(track.title)")
             return
         }
@@ -251,7 +250,7 @@ final class MusicPlayer: ObservableObject {
         addPeriodicTimeObserver()
 
         // Observe player item status
-        playerItem.publisher(for: \.status)
+        playerItem.publisher(for: \AVPlayerItem.status)
             .sink { [weak self] status in
                 if status == .readyToPlay {
                     self?.player?.play()
