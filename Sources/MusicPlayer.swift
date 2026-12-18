@@ -158,11 +158,28 @@ final class MusicPlayer: ObservableObject {
     }
 
     func loadCurrentTrackIfPossible() {
-        guard let track = currentTrack, let webView, loadedVideoID != track.videoID else { return }
-        let html = Self.playerHTML(videoID: track.videoID, autoplay: shouldAutoplay)
+        guard let track = currentTrack,
+              let webView,
+              loadedVideoID != track.videoID else { return }
+
+        let bundleID = (
+            Bundle.main.bundleIdentifier ?? "com.red4.calmfidgetgame"
+        ).lowercased()
+
+        let appOrigin = "https://\(bundleID)"
+
+        let html = Self.playerHTML(
+            videoID: track.videoID,
+            autoplay: false,
+            origin: appOrigin
+        )
+
         loadedVideoID = track.videoID
-        webView.loadHTMLString(html, baseURL: URL(string: "https://www.youtube.com"))
-        shouldAutoplay = false
+
+        webView.loadHTMLString(
+            html,
+            baseURL: URL(string: appOrigin)
+        )
     }
 
     func play() {
@@ -202,57 +219,110 @@ final class MusicPlayer: ObservableObject {
         loadedVideoID = nil
     }
 
-    private static func playerHTML(videoID: String, autoplay: Bool) -> String {
-        // Video IDs are restricted to the YouTube ID character set before insertion.
-        let safeID = String(videoID.filter { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" })
+    private static func playerHTML(
+        videoID: String,
+        autoplay: Bool,
+        origin: String
+    ) -> String {
+
+        let safeID = String(
+            videoID.filter {
+                $0.isLetter || $0.isNumber ||
+                $0 == "_" || $0 == "-"
+            }
+        )
+
+        let safeOrigin = String(
+            origin.filter {
+                $0.isLetter || $0.isNumber ||
+                $0 == "." || $0 == "-" ||
+                $0 == ":" || $0 == "/"
+            }
+        )
+
         let auto = autoplay ? 1 : 0
+
         return """
-        <!doctype html>
+        <!DOCTYPE html>
         <html>
         <head>
-          <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+          <meta name="viewport"
+            content="width=device-width, initial-scale=1">
+          <meta name="referrer"
+            content="strict-origin-when-cross-origin">
+
           <style>
-            html, body { margin:0; padding:0; width:100%; height:100%; background:#000; overflow:hidden; }
-            #player { width:100%; height:100%; }
+            html, body {
+              margin: 0;
+              padding: 0;
+              width: 100%;
+              height: 100%;
+              background: #000;
+              overflow: hidden;
+            }
+
+            #player {
+              width: 100%;
+              height: 100%;
+            }
           </style>
         </head>
+
         <body>
           <div id="player"></div>
+
           <script>
             var tag = document.createElement('script');
-            tag.src = "https://www.youtube.com/iframe_api";
+            tag.src = 'https://www.youtube.com/iframe_api';
             document.head.appendChild(tag);
+
             var orbytPlayer;
+
             function onYouTubeIframeAPIReady() {
               orbytPlayer = new YT.Player('player', {
                 width: '100%',
                 height: '100%',
                 videoId: '\(safeID)',
+
                 playerVars: {
                   autoplay: \(auto),
                   controls: 1,
                   playsinline: 1,
                   rel: 0,
-                  enablejsapi: 1
+                  enablejsapi: 1,
+                  origin: '\(safeOrigin)'
                 },
+
                 events: {
-                  onReady: function() { reportState(); },
-                  onStateChange: function() { reportState(); },
+                  onReady: function() {
+                    reportState();
+                  },
+
+                  onStateChange: function() {
+                    reportState();
+                  },
+
                   onError: function(event) {
-                    window.webkit.messageHandlers.playerState.postMessage({error:event.data});
+                    window.webkit.messageHandlers.playerState
+                      .postMessage({error: event.data});
                   }
                 }
               });
+
               window.orbytPlayer = orbytPlayer;
               setInterval(reportState, 1000);
             }
+
             function reportState() {
-              if (!orbytPlayer || !orbytPlayer.getPlayerState) return;
-              window.webkit.messageHandlers.playerState.postMessage({
-                state: orbytPlayer.getPlayerState(),
-                currentTime: orbytPlayer.getCurrentTime(),
-                duration: orbytPlayer.getDuration()
-              });
+              if (!orbytPlayer ||
+                  !orbytPlayer.getPlayerState) return;
+
+              window.webkit.messageHandlers.playerState
+                .postMessage({
+                  state: orbytPlayer.getPlayerState(),
+                  currentTime: orbytPlayer.getCurrentTime(),
+                  duration: orbytPlayer.getDuration()
+                });
             }
           </script>
         </body>
