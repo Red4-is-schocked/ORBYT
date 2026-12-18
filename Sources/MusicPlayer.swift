@@ -145,7 +145,7 @@ final class MusicPlayer: ObservableObject {
 
     private init() {}
 
-    func play(track: MusicTrack, queue: [MusicTrack] = [], startIndex: Int = 0) {
+    func play(track: MusicTrack) {
         currentTrack = track
         currentTime = 0
         duration = 0
@@ -157,15 +157,33 @@ final class MusicPlayer: ObservableObject {
         loadCurrentTrackIfPossible()
     }
 
-    func loadCurrentTrackIfPossible() {
-        guard let track = currentTrack, let webView, loadedVideoID != track.videoID else { return }
-        let html = Self.playerHTML(videoID: track.videoID, autoplay: shouldAutoplay)
-        loadedVideoID = track.videoID
-        webView.loadHTMLString(html, baseURL: URL(string: "https://www.youtube.com"))
-        shouldAutoplay = false
-    }
+    private func loadCurrentTrackIfPossible() {
+    guard let track = currentTrack,
+          let webView,
+          loadedVideoID != track.videoID else { return }
+
+    let bundleID = (
+        Bundle.main.bundleIdentifier ?? "com.red4.calmfidgetgame"
+    ).lowercased()
+
+    let appOrigin = "https://\(bundleID)"
+
+    let html = Self.playerHTML(
+        videoID: track.videoID,
+        autoplay: false,
+        origin: appOrigin
+    )
+
+    loadedVideoID = track.videoID
+
+    webView.loadHTMLString(
+        html,
+        baseURL: URL(string: appOrigin)
+    )
+}
 
     func play() {
+        guard currentTrack != nil else { return }
         webView?.evaluateJavaScript("if (window.orbytPlayer) { window.orbytPlayer.playVideo(); }")
     }
 
@@ -186,9 +204,8 @@ final class MusicPlayer: ObservableObject {
     func receivePlayerEvent(_ body: Any) {
         guard let values = body as? [String: Any] else { return }
         if let state = values["state"] as? Int {
-            // YouTube IFrame Player states: 1 playing, 2 paused, 0 ended.
+            // YouTube IFrame Player states: 1 playing, 2 paused, 0 ended, 3 buffering, 5 video cued.
             isPlaying = state == 1
-            if state == 0 { isPlaying = false }
         }
         if let time = values["currentTime"] as? Double { currentTime = time }
         if let length = values["duration"] as? Double { duration = length }
@@ -202,63 +219,117 @@ final class MusicPlayer: ObservableObject {
         loadedVideoID = nil
     }
 
-    private static func playerHTML(videoID: String, autoplay: Bool) -> String {
-        // Video IDs are restricted to the YouTube ID character set before insertion.
-        let safeID = String(videoID.filter { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" })
-        let auto = autoplay ? 1 : 0
-        return """
-        <!doctype html>
-        <html>
-        <head>
-          <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-          <style>
-            html, body { margin:0; padding:0; width:100%; height:100%; background:#000; overflow:hidden; }
-            #player { width:100%; height:100%; }
-          </style>
-        </head>
-        <body>
-          <div id="player"></div>
-          <script>
-            var tag = document.createElement('script');
-            tag.src = "https://www.youtube.com/iframe_api";
-            document.head.appendChild(tag);
-            var orbytPlayer;
-            function onYouTubeIframeAPIReady() {
-              orbytPlayer = new YT.Player('player', {
-                width: '100%',
-                height: '100%',
-                videoId: '\(safeID)',
-                playerVars: {
-                  autoplay: \(auto),
-                  controls: 1,
-                  playsinline: 1,
-                  rel: 0,
-                  enablejsapi: 1
-                },
-                events: {
-                  onReady: function() { reportState(); },
-                  onStateChange: function() { reportState(); },
-                  onError: function(event) {
-                    window.webkit.messageHandlers.playerState.postMessage({error:event.data});
-                  }
-                }
-              });
-              window.orbytPlayer = orbytPlayer;
-              setInterval(reportState, 1000);
+    private static func playerHTML(
+    videoID: String,
+    autoplay: Bool,
+    origin: String
+) -> String {
+
+    let safeID = String(
+        videoID.filter {
+            $0.isLetter || $0.isNumber ||
+            $0 == "_" || $0 == "-"
+        }
+    )
+
+    let safeOrigin = String(
+        origin.filter {
+            $0.isLetter || $0.isNumber ||
+            $0 == "." || $0 == "-" ||
+            $0 == ":"
+        }
+    )
+
+    let auto = autoplay ? 1 : 0
+
+    return """
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta name="viewport"
+        content="width=device-width, initial-scale=1">
+      <meta name="referrer"
+        content="strict-origin-when-cross-origin">
+
+      <style>
+        html, body {
+          margin: 0;
+          padding: 0;
+          width: 100%;
+          height: 100%;
+          background: #000;
+          overflow: hidden;
+        }
+
+        #player {
+          width: 100%;
+          height: 100%;
+        }
+      </style>
+    </head>
+
+    <body>
+      <div id="player"></div>
+
+      <script>
+        var tag = document.createElement('script');
+        tag.src = 'https://www.youtube.com/iframe_api';
+        document.head.appendChild(tag);
+
+        var orbytPlayer;
+
+        function onYouTubeIframeAPIReady() {
+          orbytPlayer = new YT.Player('player', {
+            width: '100%',
+            height: '100%',
+            videoId: '\(safeID)',
+
+            playerVars: {
+              autoplay: \(auto),
+              controls: 1,
+              playsinline: 1,
+              rel: 0,
+              enablejsapi: 1,
+              origin: '\(safeOrigin)'
+            },
+
+            events: {
+              onReady: function() {
+                reportState();
+              },
+
+              onStateChange: function() {
+                reportState();
+              },
+
+              onError: function(event) {
+                window.webkit.messageHandlers.playerState
+                  .postMessage({error: event.data});
+              }
             }
-            function reportState() {
-              if (!orbytPlayer || !orbytPlayer.getPlayerState) return;
-              window.webkit.messageHandlers.playerState.postMessage({
-                state: orbytPlayer.getPlayerState(),
-                currentTime: orbytPlayer.getCurrentTime(),
-                duration: orbytPlayer.getDuration()
-              });
-            }
-          </script>
-        </body>
-        </html>
-        """
-    }
+          });
+
+          window.orbytPlayer = orbytPlayer;
+          setInterval(reportState, 1000);
+        }
+
+        function reportState() {
+          if (!orbytPlayer ||
+              !orbytPlayer.getPlayerState) return;
+
+          window.webkit.messageHandlers.playerState
+            .postMessage({
+              state: orbytPlayer.getPlayerState(),
+              currentTime: orbytPlayer.getCurrentTime(),
+              duration: orbytPlayer.getDuration()
+            });
+        }
+      </script>
+    </body>
+    </html>
+    """
+}
+
 }
 
 // MARK: - Embedded YouTube player (official IFrame Player API in WKWebView)
@@ -282,7 +353,10 @@ struct YouTubeEmbeddedPlayerView: UIViewRepresentable {
         webView.scrollView.isScrollEnabled = false
         webView.scrollView.bounces = false
         player.webView = webView
-        player.loadCurrentTrackIfPossible()
+        // Load track after a brief delay to ensure webView is fully initialized
+        DispatchQueue.main.async {
+            player.loadCurrentTrackIfPossible()
+        }
         return webView
     }
 
@@ -494,7 +568,7 @@ struct MusicSearchView: View {
                         onSelect()
                     } label: {
                         HStack(spacing: 12) {
-                            AsyncImage(url: URL(string: track.artworkURL ?? "")) { image in
+                            AsyncImage(url: track.artworkURL.flatMap(URL.init)) { image in
                                 image.resizable().scaledToFill()
                             } placeholder: {
                                 RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08))
