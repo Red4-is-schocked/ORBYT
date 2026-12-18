@@ -1,6 +1,6 @@
 # ORBYT (iPhone, SwiftUI)
 
-A collection of 13 interactive toys + Orby (AI chat) + Music Player with full YouTube audio.
+A collection of 13 interactive toys + Orby (AI chat) + Music Player with embedded YouTube video playback.
 
 ## Features
 
@@ -18,15 +18,17 @@ A collection of 13 interactive toys + Orby (AI chat) + Music Player with full Yo
 | **Newton's Cradle** | Pull a ball sideways, let go, and listen |
 | **Mini Pool** | Drag back from the orange ball and let go to shoot |
 | **Chat with Orby** | Chat with Orby. Tap the face to say hi (Gemini AI) |
-| **Music Player** | Search & play full songs from YouTube (via Invidious) 🎵 |
+| **Music Player** | Search and play YouTube videos inside ORBYT 🎵 |
 
 ### Music Player
-- **Full songs** — Uses Invidious (open-source YouTube frontends) for full audio streams, not 30s previews
-- **Background playback** — Music continues when you exit the app or lock screen
-- **Lock screen controls** — Play/pause/next/prev from Control Center / lock screen
-- **Queue, Shuffle, Repeat** — Full playback controls
-- **Mini player bar** — Shows on other toys while music plays
-- **Auto-failover** — 5 public Invidious instances with automatic switching
+- YouTube search via the official YouTube Data API v3.
+- Full-length video playback through YouTube's official embedded IFrame Player API in `WKWebView`, where embedding is allowed.
+- YouTube's visible player controls, branding, ads, and playback restrictions are retained.
+- Playback is foreground-only; the app does not extract audio streams or provide audio-only/background playback.
+- Add a YouTube Data API key in the Music Player search screen. Restrict the key to YouTube Data API v3 in Google Cloud Console.
+- Enable **YouTube Data API v3** in a Google Cloud project and create an API key. Search uses `search.list`; its quota cost is documented by Google.
+- The key is entered on-device and saved in `UserDefaults`. This is convenient for personal testing, but client-side keys are extractable; use a restricted key or a backend proxy before public distribution.
+
 
 ### Orby (AI Friend)
 - Powered by Google Gemini
@@ -53,6 +55,8 @@ A collection of 13 interactive toys + Orby (AI chat) + Music Player with full Yo
 - **XcodeGen** — generates `.xcodeproj` from `project.yml` on CI
 - **Artifact**: `ORBYT.ipa` (30-day retention)
 
+See [`YOUTUBE_SETUP.md`](YOUTUBE_SETUP.md) for API-key setup and playback limitations.
+
 ## Requirements
 - iOS 16.0+
 - Xcode 26.x (Swift 6)
@@ -65,7 +69,7 @@ ORBYT-ios/
 ├── Sources/
 │   ├── App.swift                      # App entry point
 │   ├── ContentView.swift              # Main UI + toy switcher
-│   ├── MusicPlayer.swift              # Music player + Invidious search + UI
+│   ├── MusicPlayer.swift              # YouTube embedded player + official API search
 │   ├── ChatFace.swift                 # Orby animated face (fixed Swift 6 concurrency)
 │   ├── Chat.swift                     # Orby AI chat (Gemini)
 │   ├── ChatPanel.swift                # Chat UI
@@ -82,11 +86,10 @@ ORBYT-ios/
 
 ## Tech Stack
 - **SwiftUI** + **Canvas/TimelineView** for 60fps real-time graphics
-- **AVFoundation** for audio playback (background capable)
-- **MediaPlayer** for lock screen / Control Center integration
+- **WebKit (`WKWebView`)** for the official YouTube embedded player
 - **XcodeGen** for project generation (no `.xcodeproj` in repo)
 - **Swift 6** concurrency (`@MainActor`, `nonisolated(unsafe)`)
-- **Invidious API** for YouTube audio (no API key needed)
+- **YouTube Data API v3** for public video search (API key required)
 
 ## License
 MIT — free to use, modify, distribute.

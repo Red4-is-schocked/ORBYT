@@ -35,7 +35,7 @@ enum Toy: Int, CaseIterable, Identifiable {
         case .cradle: return "Pull a ball sideways, let go, and listen"
         case .pool: return "Drag back from the orange ball and let go to shoot"
         case .chat: return "Chat with Orby. Tap the face to say hi"
-        case .music: return "Search & play full songs from YouTube (via Invidious) 🎵\nBackground playback enabled"
+        case .music: return "Search YouTube and play full videos inside ORBYT"
         }
     }
 
@@ -52,7 +52,7 @@ enum Toy: Int, CaseIterable, Identifiable {
         case .cradle: return Color(hex: 0xFFD166)
         case .pool: return Color(hex: 0xDCE4FF)
         case .chat: return Color(hex: 0xFF9ACB)
-        case .music: return Color(hex: 0x1DB954)  // Spotify green
+        case .music: return Color(hex: 0xFFFFFF)  // Minimal monochrome player
         }
     }
 
@@ -80,8 +80,6 @@ struct ContentView: View {
     @AppStorage("haptics") private var haptics = true
     @State private var typing = false
     @State private var showMusicSearch = false
-    @State private var showNowPlaying = false
-    @ObservedObject private var musicPlayer = MusicPlayer.shared
 
     private var toy: Toy { Toy.allCases[min(max(index, 0), Toy.allCases.count - 1)] }
     private var compact: Bool { typing && toy == .chat }
@@ -101,7 +99,7 @@ struct ContentView: View {
                         .foregroundColor(.white.opacity(0.55))
                 }
 
-                DeviceView(toy: toy, maxSide: toy == .chat ? (compact ? 170 : 250) : 380)
+                DeviceView(toy: toy, maxSide: toy == .chat ? (compact ? 170 : 250) : (toy == .music ? 170 : 380))
                     .padding(.horizontal, 26)
 
                 if !compact { navBar }
@@ -111,8 +109,7 @@ struct ContentView: View {
                 } else if toy == .music {
                     MusicToyView(
                         accent: toy.color,
-                        showSearch: $showMusicSearch,
-                        showNowPlaying: $showNowPlaying
+                        showSearch: $showMusicSearch
                     )
                 } else {
                     Text(toy.hint)
@@ -133,24 +130,12 @@ struct ContentView: View {
             .padding(.bottom, 6)
             .animation(.easeInOut(duration: 0.25), value: typing)
 
-            // Mini player bar when music is playing and not on music toy
-            if musicPlayer.isPlaying && toy != .music {
-                VStack {
-                    Spacer()
-                    MiniPlayerBar(accent: toy.color, showNowPlaying: $showNowPlaying, showSearch: $showMusicSearch)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-                .animation(.spring(response: 0.4, dampingFraction: 0.8), value: musicPlayer.isPlaying)
-            }
         }
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showMusicSearch) {
             MusicSearchView(isPresented: $showMusicSearch, accentColor: toy.color) {
                 showMusicSearch = false
             }
-        }
-        .sheet(isPresented: $showNowPlaying) {
-            NowPlayingSheet(isPresented: $showNowPlaying, accentColor: toy.color)
         }
     }
 
