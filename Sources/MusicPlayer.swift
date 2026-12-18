@@ -1348,6 +1348,18 @@ struct MusicToyView: View {
                     .padding(.vertical, 14)
                     .background(RoundedRectangle(cornerRadius: 14).fill(accent))
                 }
+
+                Button(action: { showSearch = true }) {
+                    HStack {
+                        Image(systemName: "magnifyingglass")
+                        Text("Search More Music")
+                    }
+                    .font(.system(.subheadline, design: .rounded).weight(.medium))
+                    .foregroundColor(accent)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.08)))
+                }
             } else {
                 // Empty state
                 VStack(spacing: 16) {
@@ -1389,6 +1401,7 @@ struct MiniPlayerBar: View {
     @ObservedObject var player = MusicPlayer.shared
     let accent: Color
     @Binding var showNowPlaying: Bool
+    @Binding var showSearch: Bool
 
     var body: some View {
         if let track = player.currentTrack {
@@ -1426,6 +1439,15 @@ struct MiniPlayerBar: View {
                     }
 
                     Spacer()
+
+                    Button(action: { showSearch = true }) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(.title3, design: .rounded).weight(.semibold))
+                            .foregroundColor(.white.opacity(0.8))
+                            .frame(width: 36, height: 36)
+                            .background(Circle().fill(Color.white.opacity(0.15)))
+                    }
+                    .buttonStyle(.plain)
 
                     Button(action: { player.togglePlayPause() }) {
                         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")

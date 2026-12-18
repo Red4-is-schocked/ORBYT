@@ -35,7 +35,7 @@ enum Toy: Int, CaseIterable, Identifiable {
         case .cradle: return "Pull a ball sideways, let go, and listen"
         case .pool: return "Drag back from the orange ball and let go to shoot"
         case .chat: return "Chat with Orby. Tap the face to say hi"
-        case .music: return "Search and play music from iTunes 🎵"
+        case .music: return "Search & play free 30s previews from iTunes 🎵\nFull songs require SoundCloud/Jamendo API key"
         }
     }
 
@@ -137,7 +137,7 @@ struct ContentView: View {
             if musicPlayer.isPlaying && toy != .music {
                 VStack {
                     Spacer()
-                    MiniPlayerBar(accent: toy.color, showNowPlaying: $showNowPlaying)
+                    MiniPlayerBar(accent: toy.color, showNowPlaying: $showNowPlaying, showSearch: $showMusicSearch)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
                 .animation(.spring(response: 0.4, dampingFraction: 0.8), value: musicPlayer.isPlaying)
